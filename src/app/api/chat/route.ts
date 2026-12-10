@@ -51,19 +51,33 @@ export async function POST(request: Request) {
     return Response.json({ error: "model is not available in this agent" }, { status: 400 });
   }
 
-  if (!(await ownsThread(threadId, request.signal))) {
-    return Response.json({ error: "Thread not found" }, { status: 404 });
+  // Local-storage resilience mode (see lib/local-storage.ts): the thread
+  // exists only in the browser, so history comes from the request and the
+  // turn is not persisted to OpenUI Cloud. Gated by env so a normal
+  // deployment never accepts browser-supplied history.
+  const isLocalThread =
+    threadId.startsWith("local-") && process.env.ALLOW_LOCAL_THREADS === "1";
+
+  let history;
+  if (isLocalThread) {
+    history = messages.slice(0, -1);
+  } else {
+    if (!(await ownsThread(threadId, request.signal))) {
+      return Response.json({ error: "Thread not found" }, { status: 404 });
+    }
+    const items = await openui.langgraph.conversations.items.list(threadId, {
+      signal: request.signal,
+    });
+    history = items.map(coerceMessageLikeToMessage);
   }
-  const history = await openui.langgraph.conversations.items.list(threadId, {
-    signal: request.signal,
-  });
 
   const stream = await graph.stream(
     {
-      messages: [...history.map(coerceMessageLikeToMessage), question],
+      messages: [...history, question],
       model,
       conversationId: threadId,
       turnStart: history.length,
+      persist: !isLocalThread,
     },
     { streamMode: "messages", encoding: "text/event-stream", signal: request.signal },
   );

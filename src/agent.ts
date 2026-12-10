@@ -75,6 +75,9 @@ const CloudAgentState = new StateSchema({
   conversationId: z.string(),
   turnStart: z.number().int().nonnegative(),
   model: z.string().default(DEFAULT_MODEL),
+  // False in local-storage resilience mode: the thread exists only in the
+  // browser, so there is no cloud conversation to persist the turn into.
+  persist: z.boolean().default(true),
 });
 
 function cloudModel(model: string) {
@@ -101,6 +104,7 @@ const persistTurn = createMiddleware({
   name: "OpenUICloudHistory",
   stateSchema: CloudAgentState,
   afterAgent: async (state) => {
+    if ((state as { persist?: boolean }).persist === false) return;
     // Save the completed turn in one call: new user message, assistant messages,
     // tool calls, and tool results. Exclude all replayed history.
     await openui.langgraph.conversations.items.create(

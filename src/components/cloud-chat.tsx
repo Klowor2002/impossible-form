@@ -2,9 +2,11 @@
 
 import { OpenUIWordmark } from "@/components/openui-wordmark";
 import { usePersistedModel } from "@/hooks/use-persisted-model";
+import { createLocalStorage } from "@/lib/local-storage";
 import { MODEL_OPTIONS } from "@/lib/models";
 import { OPENUI_LOGO, STARTERS } from "@/lib/starters";
 import { library, ThemeProvider } from "@openuidev/intelligent-ui-library";
+import type { ChatStorage } from "@openuidev/react-headless";
 import {
   AgentInterface,
   fetchLLM,
@@ -15,8 +17,9 @@ import {
   useThemeModePreference,
   WelcomeMascot,
 } from "@openuidev/react-ui";
+import { useMemo } from "react";
 
-export default function CloudChat() {
+function ChatShell({ storage }: { storage: ChatStorage }) {
   // Follows the system theme until the footer toggle is first used, then
   // remembers the choice.
   const { setPreference, mode } = useThemeModePreference();
@@ -29,12 +32,6 @@ export default function CloudChat() {
     streamAdapter: langGraphAdapter(),
     messageFormat: langGraphMessageFormat,
     body: { model: selectedModel },
-  });
-
-  const storage = useOpenuiCloudStorage({
-    token: "/api/frontend-token",
-    apiBaseUrl: "https://api.thesys.dev",
-    features: { artifact: false },
   });
 
   return (
@@ -79,5 +76,30 @@ export default function CloudChat() {
         />
       </AgentInterface>
     </ThemeProvider>
+  );
+}
+
+function CloudChat() {
+  const storage = useOpenuiCloudStorage({
+    token: "/api/frontend-token",
+    apiBaseUrl: "https://api.thesys.dev",
+    features: { artifact: false },
+  });
+  return <ChatShell storage={storage} />;
+}
+
+function LocalChat() {
+  // Resilience mode: threads live in page memory, so the game stays playable
+  // while OpenUI Cloud storage is unreachable. The agent + Gateway path is
+  // identical; only thread persistence changes. See lib/local-storage.ts.
+  const storage = useMemo(() => createLocalStorage(), []);
+  return <ChatShell storage={storage} />;
+}
+
+export default function Chat() {
+  return process.env.NEXT_PUBLIC_STORAGE_MODE === "local" ? (
+    <LocalChat />
+  ) : (
+    <CloudChat />
   );
 }
