@@ -73,7 +73,7 @@ export default function CloudChat() {
         />
         <AgentInterface.Welcome
           image={<WelcomeMascot />}
-          title="Split a bill. Get a settlement screen."
+          title="File a permit. Survive the paperwork."
           starterVariant="card"
           glowAnimation
         />
