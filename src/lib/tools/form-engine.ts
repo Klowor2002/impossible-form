@@ -143,7 +143,14 @@ function permitNumber(permit: string, answers: number): string {
 }
 
 function isEvasive(value: string): boolean {
-  const v = value.trim().toLowerCase();
+  // Normalise curly apostrophes and trailing punctuation so "I don't know."
+  // and "idk!" are charged as the evasions the prompt says they are.
+  const v = value
+    .trim()
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.!?]+$/, "")
+    .trim();
   return (
     v === "" ||
     ["i don't know", "idk", "not sure", "n/a", "none", "skip", "pass", "no idea"].includes(v)
@@ -184,11 +191,18 @@ function parseState(raw: unknown): GameState | null {
     if (
       parsed.v !== 1 ||
       typeof parsed.permit !== "string" ||
-      typeof parsed.stage !== "number" ||
-      typeof parsed.patience !== "number" ||
-      typeof parsed.points !== "number" ||
-      typeof parsed.fieldsAnswered !== "number" ||
-      typeof parsed.seed !== "number"
+      !Number.isInteger(parsed.stage) ||
+      (parsed.stage as number) < 1 ||
+      (parsed.stage as number) > TOTAL_STAGES + 1 ||
+      !Number.isInteger(parsed.patience) ||
+      (parsed.patience as number) < 0 ||
+      (parsed.patience as number) > STARTING_PATIENCE ||
+      !Number.isInteger(parsed.points) ||
+      (parsed.points as number) < 0 ||
+      !Number.isInteger(parsed.fieldsAnswered) ||
+      (parsed.fieldsAnswered as number) < 0 ||
+      !Number.isInteger(parsed.seed) ||
+      (parsed.seed as number) < 0
     ) {
       return null;
     }
@@ -310,6 +324,11 @@ export async function executeAdvanceForm(argsJson: string): Promise<string> {
   // Terminal checks: patience first (the Department wins ties), then the stamp.
   if (state.patience <= 0) {
     const reason = REJECTION_REASONS[hashString(state.permit + state.fieldsAnswered) % REJECTION_REASONS.length];
+    // Close the case like a stamp does (stage past the end): a rejection is
+    // terminal. Without this the returned state still looks mid-game, so a
+    // follow-up 'answer' re-scores for more points and an 'appeal' would
+    // resurrect a rejected permit.
+    state.stage = TOTAL_STAGES + 1;
     const result: AdvanceResult = {
       ...state,
       nextFields: [],

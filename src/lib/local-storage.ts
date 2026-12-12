@@ -13,11 +13,22 @@ import type {
  * from the request for `local-` thread ids (gated server-side by
  * ALLOW_LOCAL_THREADS). Cloud storage remains the default; this mode is
  * selected with NEXT_PUBLIC_STORAGE_MODE=local.
+ *
+ * The ChatStorage interface has no "append message" hook — in cloud mode the
+ * server-side persist middleware writes later turns to the cloud. So the
+ * chat UI mirrors its live message list back here via `syncMessages` (see
+ * LocalMessagesSync in components/cloud-chat.tsx); without it, switching
+ * away from a thread and back would reload only the first user message and
+ * the in-progress form would vanish.
  */
 
 interface LocalThread {
   thread: Thread;
-  firstMessage: UserMessage;
+  messages: Message[];
+}
+
+export interface LocalChatStorage extends ChatStorage {
+  syncMessages: (threadId: string, messages: Message[]) => void;
 }
 
 function titleFrom(message: UserMessage): string {
@@ -38,11 +49,19 @@ function titleFrom(message: UserMessage): string {
   return trimmed ? trimmed.slice(0, 60) : "New permit";
 }
 
-export function createLocalStorage(): ChatStorage {
+export function createLocalStorage(): LocalChatStorage {
   const threads = new Map<string, LocalThread>();
   let counter = 0;
 
   return {
+    syncMessages(threadId, messages) {
+      const entry = threads.get(threadId);
+      // The store clears messages while a thread switch is loading; never
+      // let that transient empty list overwrite the saved history.
+      if (entry && messages.length > 0) {
+        entry.messages = [...messages];
+      }
+    },
     thread: {
       async listThreads() {
         return {
@@ -58,12 +77,12 @@ export function createLocalStorage(): ChatStorage {
           title: titleFrom(firstMessage),
           createdAt: Date.now(),
         };
-        threads.set(thread.id, { thread, firstMessage });
+        threads.set(thread.id, { thread, messages: [firstMessage as Message] });
         return thread;
       },
       async getMessages(threadId: string): Promise<Message[]> {
         const entry = threads.get(threadId);
-        return entry ? [entry.firstMessage as Message] : [];
+        return entry ? [...entry.messages] : [];
       },
       async updateThread(thread: Thread) {
         const entry = threads.get(thread.id);

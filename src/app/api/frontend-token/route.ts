@@ -73,9 +73,17 @@ export async function POST() {
     cache.set(userId, minted);
     return NextResponse.json(minted);
   } catch (error) {
-    // A missing THESYS_API_KEY has no status: let it surface as is.
+    // A missing THESYS_API_KEY has no status and is not retryable. Answer
+    // with JSON naming the problem instead of throwing it into an empty
+    // 500 page — the message is the actionable part for logs and callers.
     const status = (error as { status?: number }).status;
-    if (status === undefined && !isRetryable(error)) throw error;
+    if (status === undefined && !isRetryable(error)) {
+      console.error("[frontend-token] mint misconfigured:", (error as Error).message);
+      return NextResponse.json(
+        { error: { message: (error as Error).message } },
+        { status: 500 },
+      );
+    }
     console.error("[frontend-token] mint failed:", status, (error as Error).message);
     return NextResponse.json(
       { error: { message: (error as Error).message } },
