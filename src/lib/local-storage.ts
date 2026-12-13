@@ -20,6 +20,14 @@ import type {
  * LocalMessagesSync in components/cloud-chat.tsx); without it, switching
  * away from a thread and back would reload only the first user message and
  * the in-progress form would vanish.
+ *
+ * Only the replay-safe prefix is kept: a streamed snapshot taken while a
+ * tool call is still in flight (switching chats aborts the stream, leaving
+ * an assistant message whose toolCalls have no results yet) must not be
+ * restored as history — replayed through /api/chat, an `ai` message with
+ * tool_calls and no matching `tool` result is rejected by Chat Completions
+ * providers, permanently poisoning the thread. Incomplete tool exchanges
+ * are dropped; completed ones are kept whole.
  */
 
 interface LocalThread {
@@ -49,6 +57,63 @@ function titleFrom(message: UserMessage): string {
   return trimmed ? trimmed.slice(0, 60) : "New permit";
 }
 
+function toolCallIds(message: Message): string[] {
+  return message.role === "assistant"
+    ? (message.toolCalls?.map((call) => call.id) ?? [])
+    : [];
+}
+
+/** The longest prefix that replays cleanly: every tool call has its result. */
+function replaySafePrefix(messages: Message[]): Message[] {
+  const settled: Message[] = [];
+  let pending: string[] | null = null;
+  let buffer: Message[] = [];
+
+  for (const message of messages) {
+    // A user or assistant message arriving before every pending call got
+    // its result means that exchange never finished (stream interrupted):
+    // drop it and restart at a settled boundary.
+    if (
+      pending !== null &&
+      (message.role === "user" || message.role === "assistant")
+    ) {
+      pending = null;
+      buffer = [];
+    }
+
+    if (message.role === "tool") {
+      if (pending === null) continue; // orphan result — drop
+      buffer.push(message);
+      pending = pending.filter((id) => id !== message.toolCallId);
+      if (pending.length === 0) {
+        settled.push(...buffer);
+        buffer = [];
+        pending = null;
+      }
+      continue;
+    }
+
+    const calls = toolCallIds(message);
+    if (calls.length > 0) {
+      pending = [...calls];
+      buffer = [message];
+      continue;
+    }
+
+    if (pending !== null) {
+      // Fidelity messages between a call and its results are kept only
+      // if the exchange completes.
+      buffer.push(message);
+      continue;
+    }
+
+    settled.push(message);
+  }
+
+  // Anything still buffered has unresolved calls — excluded by design.
+  return settled;
+}
+
 export function createLocalStorage(): LocalChatStorage {
   const threads = new Map<string, LocalThread>();
   let counter = 0;
@@ -57,9 +122,12 @@ export function createLocalStorage(): LocalChatStorage {
     syncMessages(threadId, messages) {
       const entry = threads.get(threadId);
       // The store clears messages while a thread switch is loading; never
-      // let that transient empty list overwrite the saved history.
-      if (entry && messages.length > 0) {
-        entry.messages = [...messages];
+      // let that transient empty list overwrite the saved history. What is
+      // saved is the replay-safe prefix (see the header comment), so a
+      // snapshot interrupted mid-tool-call can't poison a restored thread.
+      const safe = replaySafePrefix(messages);
+      if (entry && safe.length > 0) {
+        entry.messages = safe;
       }
     },
     thread: {
