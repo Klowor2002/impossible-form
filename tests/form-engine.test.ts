@@ -130,6 +130,87 @@ describe("The Impossible Form game engine", () => {
     }
   });
 
+  it("charges evasions smuggled with internal separators, format chars, and lookalikes", async () => {
+    const smuggled = [
+      // Internal separators between the letters/words of a listed evasion.
+      "i.d.k",
+      "i-d-k",
+      "i_d_k",
+      "i d k",
+      "i don ' t know",
+      "n / a",
+      "no\u2010idea",
+      // Invisible format characters inside the evasion (not just trailing).
+      "i\u200Edk",
+      "id\u200Fk",
+      "i\u00ADdk",
+      "i\u2061dk",
+      "i\uFE0Fdk",
+      // Script lookalikes and diacritics for the same letters.
+      "іdk",
+      "id\u043A",
+      "ídk",
+      "ìdk",
+      "i\u0301dk",
+      "ıdk",
+    ];
+    for (const value of smuggled) {
+      const started = await startGame();
+      const result = await answerStage(started, () => value);
+      assert.equal(result.patience, 80, `expected evasion surcharge for ${JSON.stringify(value)}`);
+      assert.equal(result.points, 0, `expected no points for ${JSON.stringify(value)}`);
+    }
+  });
+
+  it("rejects a run answered entirely with smuggled evasions, like a plain all-evasive run", async () => {
+    let result = await startGame();
+    for (let stage = 1; stage <= 4; stage++) {
+      result = await answerStage(result, () => "i.d.k");
+    }
+    assert.equal(result.verdict?.outcome, "REJECTED");
+    assert.equal(result.points, 0);
+    assert.equal(result.patience, 0);
+  });
+
+  it("does not charge substantive non-ASCII answers as evasions", async () => {
+    for (const value of ["同意", "да", "はい、よろしいです", "café", "Ευχαριστώ πολύ", "schön, grün", "동의합니다"]) {
+      const started = await startGame();
+      const result = await answerStage(started, () => value);
+      assert.equal(result.patience, 90, `expected honest scoring for ${JSON.stringify(value)}`);
+      assert.equal(result.points, 20);
+    }
+  });
+
+  it("counts null answer entries as evasions instead of throwing", async () => {
+    const started = await startGame();
+    const result = await call({
+      action: "answer",
+      state: stateOf(started),
+      answers: [null, null],
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.patience, 80);
+    assert.equal(result.points, 0);
+  });
+
+  it("charges evasions carrying invisible filler letters, and filler-only answers", async () => {
+    const smuggled = [
+      "idk\u115F",
+      "idk\u1160",
+      "i\u3164dk",
+      "idk\uFFA0",
+      "i\u115Fdk",
+      "\u115F",
+      "\u3164\u3164",
+    ];
+    for (const value of smuggled) {
+      const started = await startGame();
+      const result = await answerStage(started, () => value);
+      assert.equal(result.patience, 80, `expected evasion surcharge for ${JSON.stringify(value)}`);
+      assert.equal(result.points, 0, `expected no points for ${JSON.stringify(value)}`);
+    }
+  });
+
   it("does not charge honest answers that merely contain an evasion word", async () => {
     for (const value of ["none of your business", "pass the fern please", "a thorough answer."]) {
       const started = await startGame();
