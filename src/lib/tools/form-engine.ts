@@ -154,29 +154,58 @@ function permitNumber(permit: string, answers: number): string {
   return `IF-2026-${String(h % 90000 + 10000)}`;
 }
 
+// Latin lookalikes from other scripts (lowercase keys; the input is
+// lowercased before folding): Cyrillic/Greek letters that render as Latin
+// ones in the evasion vocabulary, plus dotless ı and long ſ.
+const CONFUSABLES: Record<string, string> = {
+  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", к: "k", і: "i",
+  ї: "i", ј: "j", ѕ: "s", һ: "h", п: "n", т: "t", в: "b", м: "m", ԁ: "d",
+  α: "a", ε: "e", ι: "i", κ: "k", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u",
+  χ: "x", ω: "w", σ: "s", ς: "s", ı: "i", ſ: "s",
+};
+
+/** Folded comparison form: decomposed, unmarked, separator-free. */
+function foldForEvasionCheck(s: string): string {
+  return s
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/./gu, (ch) =>
+      CONFUSABLES[ch] ?? (/[\p{L}\p{N}/]/u.test(ch) ? ch : ""),
+    );
+}
+
 function isEvasive(value: string): boolean {
   // Normalise before matching the evasion list, so punctuation and spacing
   // tricks cannot smuggle an evasion past the surcharge: "I don't know.",
   // "idk…", "\"idk\"", "i  don't   know" (double spaces) and fullwidth
   // "ｉｄｋ" all normalise to a listed evasion. NFKC folds fullwidth forms,
-  // ellipsis/ideographic punctuation and no-break spaces; zero-width
-  // characters are dropped; curly apostrophes become "'"; whitespace runs
-  // collapse; and punctuation/quotes framing the answer are stripped from
-  // both edges. The match itself stays exact, so honest answers that merely
-  // contain an evasion word ("none of your business") are not charged.
+  // ellipsis/ideographic punctuation and no-break spaces; all format
+  // characters (zero-width spaces, LRM/RLM, soft hyphen, word joiners,
+  // invisible operators) and variation selectors are dropped anywhere in
+  // the answer; curly apostrophes become "'"; whitespace runs collapse;
+  // and punctuation/quotes framing the answer are stripped from both
+  // edges — edge stripping keeps Unicode letters, so a substantive
+  // non-ASCII answer ("同意", "да") is not stripped into a blank.
   const v = value
     .normalize("NFKC")
-    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .replace(/[\p{Cf}\uFE00-\uFE0F]/gu, "")
     .toLowerCase()
     .replace(/[’‘ʼ′´`]/g, "'")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^[^a-z0-9/]+|[^a-z0-9/]+$/g, "")
+    .replace(/^[^\p{L}\p{N}/]+|[^\p{L}\p{N}/]+$/gu, "")
     .trim();
-  if (v === "") return true;
-  // Compare apostrophe-insensitively too, so "i dont know" is charged.
-  const bare = v.replace(/'/g, "");
-  return EVASIONS.some((evasion) => v === evasion || bare === evasion.replace(/'/g, ""));
+  // Blank, punctuation-only, or symbol-only counts as no answer. An answer
+  // containing any Unicode letter or digit is substantive.
+  if (!/[\p{L}\p{N}]/u.test(v)) return true;
+  // Compare separator-free folded forms, so internal punctuation cannot
+  // smuggle an evasion either ("i.d.k", "i d k", "n / a", "i don ' t
+  // know"), diacritics/combining marks fold away ("ídk"), and script
+  // lookalikes map to the Latin letters they impersonate. The comparison
+  // stays exact, so honest answers that merely contain an evasion word
+  // ("none of your business") are not charged.
+  const folded = foldForEvasionCheck(v);
+  return EVASIONS.some((evasion) => folded === foldForEvasionCheck(evasion));
 }
 
 /** Deterministic rotation: which fields spawn at a given stage for this permit. */
@@ -362,7 +391,9 @@ export async function executeAdvanceForm(argsJson: string): Promise<string> {
   let answered = 0;
   let evasions = 0;
   for (const field of current) {
-    const hit = answers.find((a) => a.field === field.id);
+    const hit = answers.find(
+      (a) => a != null && typeof a === "object" && a.field === field.id,
+    );
     const value = typeof hit?.value === "string" ? hit.value : "";
     if (isEvasive(value)) {
       evasions += 1;
