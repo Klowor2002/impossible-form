@@ -31,6 +31,8 @@ npm run dev                                  # http://localhost:3000
 
 Then tap a starter permit — houseplant, pet rock, or a Tuesday — and try to survive the Department.
 
+`npm test` checks the game engine against the documented balance (an honest run stamps with 146 points; an all-evasive run is rejected at stage 4).
+
 **Resilience mode:** if OpenUI Cloud storage is unreachable (token mint / conversations API down) while Gateway inference is up, run with `NEXT_PUBLIC_STORAGE_MODE=local ALLOW_LOCAL_THREADS=1 npm run dev`. Threads then live in page memory and `/api/chat` takes history from the request; the agent, Gateway model, and game are identical — only thread persistence changes. Cloud storage stays the default, and the server only accepts browser-supplied history when `ALLOW_LOCAL_THREADS=1` is set explicitly.
 
 ## What it uses

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://api.capy.ai/schemas/setup.v1.json",
+  "format_version": 1,
+  "scripts": {
+    "initialize": "set -euo pipefail\nnpm ci --no-audit --no-fund",
+    "refresh": "set -euo pipefail\nnpm ci --no-audit --no-fund"
+  },
+  "startup": [],
+  "commands": [
+    { "name": "test", "command": "npm test" },
+    { "name": "typecheck", "command": "npm run typecheck" },
+    { "name": "lint", "command": "npm run lint" },
+    { "name": "build", "command": "npm run build" }
+  ]
+}

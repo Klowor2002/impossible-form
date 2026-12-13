@@ -20,6 +20,11 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "request body must be valid JSON" }, { status: 400 });
   }
+  // Valid JSON is not necessarily an object: `null` parses fine, and
+  // destructuring it would throw outside any guard into an empty 500.
+  if (!body || typeof body !== "object") {
+    return Response.json({ error: "request body must be a JSON object" }, { status: 400 });
+  }
   const { messages: input, threadId, model: requestedModel } = body;
 
   if (!Array.isArray(input) || input.length === 0) {
