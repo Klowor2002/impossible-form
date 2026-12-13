@@ -11,7 +11,8 @@
     "start": "next start",
     "deploy": "openui deploy",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --no-warnings --test tests/form-engine.test.ts tests/local-storage.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

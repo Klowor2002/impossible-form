@@ -6,7 +6,8 @@ import { createLocalStorage } from "@/lib/local-storage";
 import { MODEL_OPTIONS } from "@/lib/models";
 import { OPENUI_LOGO, STARTERS } from "@/lib/starters";
 import { library, ThemeProvider } from "@openuidev/intelligent-ui-library";
-import type { ChatStorage } from "@openuidev/react-headless";
+import type { ChatStorage, Message } from "@openuidev/react-headless";
+import { useThread, useThreadList } from "@openuidev/react-headless";
 import {
   AgentInterface,
   fetchLLM,
@@ -17,9 +18,32 @@ import {
   useThemeModePreference,
   WelcomeMascot,
 } from "@openuidev/react-ui";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
-function ChatShell({ storage }: { storage: ChatStorage }) {
+// Local mode only: mirror the live message list into the in-memory storage
+// so switching threads away and back restores the whole conversation (the
+// storage interface itself only ever sees the first message). Rendered as a
+// plain AgentInterface child, which mounts inside the chat providers.
+function LocalMessagesSync({
+  syncMessages,
+}: {
+  syncMessages: (threadId: string, messages: Message[]) => void;
+}) {
+  const messages = useThread((state) => state.messages);
+  const selectedThreadId = useThreadList((state) => state.selectedThreadId);
+  useEffect(() => {
+    if (selectedThreadId) syncMessages(selectedThreadId, messages);
+  }, [messages, selectedThreadId, syncMessages]);
+  return null;
+}
+
+function ChatShell({
+  storage,
+  syncMessages,
+}: {
+  storage: ChatStorage;
+  syncMessages?: (threadId: string, messages: Message[]) => void;
+}) {
   // Follows the system theme until the footer toggle is first used, then
   // remembers the choice.
   const { setPreference, mode } = useThemeModePreference();
@@ -74,6 +98,7 @@ function ChatShell({ storage }: { storage: ChatStorage }) {
           starterVariant="card"
           glowAnimation
         />
+        {syncMessages ? <LocalMessagesSync syncMessages={syncMessages} /> : null}
       </AgentInterface>
     </ThemeProvider>
   );
@@ -93,7 +118,7 @@ function LocalChat() {
   // while OpenUI Cloud storage is unreachable. The agent + Gateway path is
   // identical; only thread persistence changes. See lib/local-storage.ts.
   const storage = useMemo(() => createLocalStorage(), []);
-  return <ChatShell storage={storage} />;
+  return <ChatShell storage={storage} syncMessages={storage.syncMessages} />;
 }
 
 export default function Chat() {
