@@ -173,7 +173,7 @@ describe("The Impossible Form game engine", () => {
   });
 
   it("does not charge substantive non-ASCII answers as evasions", async () => {
-    for (const value of ["同意", "да", "はい、よろしいです", "café", "Ευχαριστώ πολύ", "schön, grün"]) {
+    for (const value of ["同意", "да", "はい、よろしいです", "café", "Ευχαριστώ πολύ", "schön, grün", "동의합니다"]) {
       const started = await startGame();
       const result = await answerStage(started, () => value);
       assert.equal(result.patience, 90, `expected honest scoring for ${JSON.stringify(value)}`);
@@ -191,6 +191,24 @@ describe("The Impossible Form game engine", () => {
     assert.equal(result.error, undefined);
     assert.equal(result.patience, 80);
     assert.equal(result.points, 0);
+  });
+
+  it("charges evasions carrying invisible filler letters, and filler-only answers", async () => {
+    const smuggled = [
+      "idk\u115F",
+      "idk\u1160",
+      "i\u3164dk",
+      "idk\uFFA0",
+      "i\u115Fdk",
+      "\u115F",
+      "\u3164\u3164",
+    ];
+    for (const value of smuggled) {
+      const started = await startGame();
+      const result = await answerStage(started, () => value);
+      assert.equal(result.patience, 80, `expected evasion surcharge for ${JSON.stringify(value)}`);
+      assert.equal(result.points, 0, `expected no points for ${JSON.stringify(value)}`);
+    }
   });
 
   it("does not charge honest answers that merely contain an evasion word", async () => {

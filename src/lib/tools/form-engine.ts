@@ -181,14 +181,16 @@ function isEvasive(value: string): boolean {
   // "ｉｄｋ" all normalise to a listed evasion. NFKC folds fullwidth forms,
   // ellipsis/ideographic punctuation and no-break spaces; all format
   // characters (zero-width spaces, LRM/RLM, soft hyphen, word joiners,
-  // invisible operators) and variation selectors are dropped anywhere in
+  // invisible operators), variation selectors, and default-ignorable
+  // filler letters (Hangul fillers U+115F/U+1160/U+3164/U+FFA0, Khmer
+  // inherent marks) are dropped anywhere in
   // the answer; curly apostrophes become "'"; whitespace runs collapse;
   // and punctuation/quotes framing the answer are stripped from both
   // edges — edge stripping keeps Unicode letters, so a substantive
   // non-ASCII answer ("同意", "да") is not stripped into a blank.
   const v = value
     .normalize("NFKC")
-    .replace(/[\p{Cf}\uFE00-\uFE0F]/gu, "")
+    .replace(/[\p{Cf}\uFE00-\uFE0F\u115F\u1160\u3164\uFFA0\u17B4\u17B5]/gu, "")
     .toLowerCase()
     .replace(/[’‘ʼ′´`]/g, "'")
     .replace(/\s+/g, " ")
