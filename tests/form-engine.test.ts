@@ -108,6 +108,49 @@ describe("The Impossible Form game engine", () => {
     assert.match(result.events.join(" "), /2 evasion/);
   });
 
+  it("charges evasions smuggled past punctuation stripping (ellipsis, quotes, spacing, zero-width, fullwidth)", async () => {
+    const smuggled = [
+      "idk…",
+      "idk。",
+      '"idk"',
+      "(idk)",
+      "i  don't   know",
+      "i\u00A0don't\u00A0know",
+      "idk\u200B",
+      "…",
+      "i dont know",
+      "ｉｄｋ",
+      "IDK ?",
+      "«idk»",
+      "「idk」",
+    ];
+    for (const value of smuggled) {
+      const started = await startGame();
+      const result = await answerStage(started, () => value);
+      assert.equal(result.patience, 80, `expected evasion surcharge for ${JSON.stringify(value)}`);
+      assert.equal(result.points, 0, `expected no points for ${JSON.stringify(value)}`);
+    }
+  });
+
+  it("does not charge honest answers that merely contain an evasion word", async () => {
+    for (const value of [
+      "none of your business",
+      "pass the fern please",
+      "a thorough answer.",
+      // Honest answers in other scripts must not be stripped into blank
+      // evasions by the framing-punctuation removal.
+      "同意",
+      "да",
+      "こんにちは",
+      "café",
+    ]) {
+      const started = await startGame();
+      const result = await answerStage(started, () => value);
+      assert.equal(result.patience, 90, `expected honest scoring for ${JSON.stringify(value)}`);
+      assert.equal(result.points, 20);
+    }
+  });
+
   it("rejects missing permits, missing state, unknown actions and corrupt state", async () => {
     assert.match((await call({ action: "start", permit: "  " })).error ?? "", /permit is required/);
     assert.match((await call({ action: "answer", answers: [] })).error ?? "", /call 'start' first/);
@@ -120,5 +163,57 @@ describe("The Impossible Form game engine", () => {
     corrupt.stage = 2.5;
     const garbled = await call({ action: "answer", state: JSON.stringify(corrupt), answers: [] });
     assert.match(garbled.error ?? "", /call 'start' first/);
+  });
+
+  it("rejects corrupt state beyond the basic integer/range checks", async () => {
+    const started = await startGame();
+    const base = JSON.parse(stateOf(started)) as Record<string, unknown>;
+    const mutations: Array<[string, (state: Record<string, unknown>) => void]> = [
+      // Unsafe/huge seeds made fieldsForStage index the pool with
+      // precision-losing floats (duplicate fields) instead of rejecting.
+      ["seed above the hash range", (s) => (s.seed = 1e21)],
+      ["seed at MAX_SAFE_INTEGER + 1", (s) => (s.seed = 9007199254740993)],
+      // Unbounded counters.
+      ["points far beyond any issued score", (s) => (s.points = 1000000000)],
+      ["points inconsistent with fieldsAnswered", (s) => (s.points = 10)],
+      ["fieldsAnswered beyond the 12 fields in a game", (s) => (s.fieldsAnswered = 1000000)],
+      // Empty / oversized permit text round-tripping through every turn.
+      ["empty permit", (s) => (s.permit = "")],
+      ["oversized permit", (s) => (s.permit = "P".repeat(201))],
+      // Non-string and oversized log entries echoed back to the model.
+      ["non-string log entries", (s) => (s.log = [123, null])],
+      ["oversized log", (s) => (s.log = Array.from({ length: 65 }, () => "entry"))],
+      ["oversized log entry", (s) => (s.log = ["x".repeat(257)])],
+      // appealUsed must be a real boolean, not a coercible lookalike.
+      ["string appealUsed", (s) => (s.appealUsed = "false")],
+      // Patience 0 mid-game must not be appealable back to life: a live
+      // case only reaches 0 by closing at stage 6.
+      ["patience 0 at stage 3", (s) => { s.patience = 0; s.stage = 3; }],
+    ];
+    for (const [name, mutate] of mutations) {
+      const corrupt = { ...base };
+      mutate(corrupt);
+      const action = name.startsWith("patience 0") ? "appeal" : "answer";
+      const result = await call({ action, state: JSON.stringify(corrupt), answers: [] });
+      assert.match(result.error ?? "", /call 'start' first/, `expected rejection for ${name}`);
+    }
+  });
+
+  it("does not round-trip unknown keys smuggled into the state blob", async () => {
+    const started = await startGame();
+    const smuggled = { ...(JSON.parse(stateOf(started)) as Record<string, unknown>), junk: "x".repeat(1000) };
+    const result = await call({
+      action: "answer",
+      state: JSON.stringify(smuggled),
+      answers: started.nextFields.map((field) => ({ field: field.id, value: "honest answer" })),
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.stage, 2);
+    assert.equal("junk" in result, false);
+  });
+
+  it("rejects an oversized permit on start instead of issuing unusable state", async () => {
+    const result = await call({ action: "start", permit: "P".repeat(201) });
+    assert.match(result.error ?? "", /permit is too long/);
   });
 });

@@ -125,10 +125,20 @@ export function createLocalStorage(): LocalChatStorage {
       // let that transient empty list overwrite the saved history. What is
       // saved is the replay-safe prefix (see the header comment), so a
       // snapshot interrupted mid-tool-call can't poison a restored thread.
+      if (!entry) return;
       const safe = replaySafePrefix(messages);
-      if (entry && safe.length > 0) {
-        entry.messages = safe;
-      }
+      if (safe.length === 0) return;
+      // The store's selectThread applies a getMessages result without
+      // rechecking that its thread is still the selected one, so a stale
+      // list from another thread can be rendered (and thus synced) under
+      // this thread id. A thread's first message is its identity anchor —
+      // createThread stored it and every legitimate live list starts with
+      // it — so refuse to persist a list that starts with a different
+      // message id over this thread's history.
+      const savedFirstId = (entry.messages[0] as { id?: unknown } | undefined)?.id;
+      const incomingFirstId = (safe[0] as { id?: unknown } | undefined)?.id;
+      if (savedFirstId && incomingFirstId && savedFirstId !== incomingFirstId) return;
+      entry.messages = safe;
     },
     thread: {
       async listThreads() {

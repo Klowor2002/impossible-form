@@ -96,6 +96,18 @@ const STARTING_PATIENCE = 100;
 const POINTS_PER_FIELD = 10;
 const APPEAL_RESTORE = 15;
 
+// Sanity bounds for the state blob the model carries between turns. Every
+// state this engine issues is within these limits (see parseState); anything
+// outside them is corrupt. These bound damage from a garbled or tampered
+// blob — they are not a signature, and the blob remains unsigned by design.
+const MAX_PERMIT_LENGTH = 200;
+const MAX_SEED = 2147483648; // hashString returns Math.abs(int32)
+const MAX_FIELDS_ANSWERED = 12; // 2 + 2 + 2 + 3 + 3 fields across stages 1-5
+const MAX_LOG_ENTRIES = 64;
+const MAX_LOG_ENTRY_LENGTH = 256;
+
+const EVASIONS = ["i don't know", "idk", "not sure", "n/a", "none", "skip", "pass", "no idea"];
+
 /** The Department's arsenal: every field it can demand, in rotation order. */
 const FIELD_POOL: FormField[] = [
   { id: "guest-velocity", label: "Guest Velocity Declaration", hint: "How fast, in guests per hour, do your visitors arrive?", absurdity: 3 },
@@ -143,18 +155,30 @@ function permitNumber(permit: string, answers: number): string {
 }
 
 function isEvasive(value: string): boolean {
-  // Normalise curly apostrophes and trailing punctuation so "I don't know."
-  // and "idk!" are charged as the evasions the prompt says they are.
+  // Normalise before matching the evasion list, so punctuation and spacing
+  // tricks cannot smuggle an evasion past the surcharge: "I don't know.",
+  // "idk…", "\"idk\"", "i  don't   know" (double spaces) and fullwidth
+  // "ｉｄｋ" all normalise to a listed evasion. NFKC folds fullwidth forms,
+  // ellipsis/ideographic punctuation and no-break spaces; zero-width
+  // characters are dropped; curly apostrophes become "'"; whitespace runs
+  // collapse; and punctuation/quotes framing the answer are stripped from
+  // both edges while preserving Unicode letters and numbers, so an honest
+  // answer in any script ("同意", "да") is never stripped into an evasion.
+  // The match itself stays exact, so honest answers that merely
+  // contain an evasion word ("none of your business") are not charged.
   const v = value
-    .trim()
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
     .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/[.!?]+$/, "")
+    .replace(/[’‘ʼ′´`]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "")
     .trim();
-  return (
-    v === "" ||
-    ["i don't know", "idk", "not sure", "n/a", "none", "skip", "pass", "no idea"].includes(v)
-  );
+  if (v === "") return true;
+  // Compare apostrophe-insensitively too, so "i dont know" is charged.
+  const bare = v.replace(/'/g, "");
+  return EVASIONS.some((evasion) => v === evasion || bare === evasion.replace(/'/g, ""));
 }
 
 /** Deterministic rotation: which fields spawn at a given stage for this permit. */
@@ -188,30 +212,66 @@ function parseState(raw: unknown): GameState | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<GameState>;
+    const stage = parsed.stage as number;
+    const patience = parsed.patience as number;
+    const fieldsAnswered = parsed.fieldsAnswered as number;
+    // Points consistency: the engine only ever adds POINTS_PER_FIELD per
+    // answered field, plus the patience bonus on a stamp (stage past the
+    // end, where a rejection has patience 0 and so adds nothing). A state
+    // whose points disagree with its fieldsAnswered/patience/stage was not
+    // issued by this engine.
+    const expectedPoints =
+      fieldsAnswered * POINTS_PER_FIELD +
+      (stage > TOTAL_STAGES ? patience * 2 : 0);
     if (
       parsed.v !== 1 ||
       typeof parsed.permit !== "string" ||
-      !Number.isInteger(parsed.stage) ||
-      (parsed.stage as number) < 1 ||
-      (parsed.stage as number) > TOTAL_STAGES + 1 ||
-      !Number.isInteger(parsed.patience) ||
-      (parsed.patience as number) < 0 ||
-      (parsed.patience as number) > STARTING_PATIENCE ||
+      !parsed.permit.trim() ||
+      parsed.permit.length > MAX_PERMIT_LENGTH ||
+      typeof parsed.formNo !== "string" ||
+      parsed.formNo.length < 1 ||
+      parsed.formNo.length > 32 ||
+      !Number.isInteger(stage) ||
+      stage < 1 ||
+      stage > TOTAL_STAGES + 1 ||
+      !Number.isInteger(patience) ||
+      patience < 0 ||
+      patience > STARTING_PATIENCE ||
+      // A live (non-terminal) case always has patience left: reaching 0 on
+      // an answer closes the case at stage TOTAL_STAGES + 1. Patience 0
+      // mid-game is corrupt, and must not be appealable back to life.
+      (stage <= TOTAL_STAGES && patience < 1) ||
       !Number.isInteger(parsed.points) ||
-      (parsed.points as number) < 0 ||
-      !Number.isInteger(parsed.fieldsAnswered) ||
-      (parsed.fieldsAnswered as number) < 0 ||
+      parsed.points !== expectedPoints ||
+      !Number.isInteger(fieldsAnswered) ||
+      fieldsAnswered < 0 ||
+      fieldsAnswered > MAX_FIELDS_ANSWERED ||
       !Number.isInteger(parsed.seed) ||
-      (parsed.seed as number) < 0
+      (parsed.seed as number) < 0 ||
+      (parsed.seed as number) > MAX_SEED ||
+      typeof parsed.appealUsed !== "boolean" ||
+      !Array.isArray(parsed.log) ||
+      parsed.log.length > MAX_LOG_ENTRIES ||
+      parsed.log.some(
+        (entry) => typeof entry !== "string" || entry.length > MAX_LOG_ENTRY_LENGTH,
+      )
     ) {
       return null;
     }
+    // Rebuild from whitelisted fields only: unknown keys in the blob must
+    // not round-trip into later turns via the model.
     return {
-      ...parsed,
-      appealUsed: parsed.appealUsed === true,
-      log: Array.isArray(parsed.log) ? (parsed.log as string[]) : [],
-      formNo: typeof parsed.formNo === "string" ? parsed.formNo : "IF-0000",
-    } as GameState;
+      v: 1,
+      permit: parsed.permit,
+      formNo: parsed.formNo,
+      stage,
+      patience,
+      points: parsed.points as number,
+      fieldsAnswered,
+      appealUsed: parsed.appealUsed,
+      seed: parsed.seed as number,
+      log: [...(parsed.log as string[])],
+    };
   } catch {
     return null;
   }
@@ -253,6 +313,11 @@ export async function executeAdvanceForm(argsJson: string): Promise<string> {
   if (action === "start") {
     if (!permit.trim()) {
       return JSON.stringify({ error: "permit is required on 'start': what is the player filing for?" });
+    }
+    if (permit.trim().length > MAX_PERMIT_LENGTH) {
+      return JSON.stringify({
+        error: `permit is too long on 'start' (max ${MAX_PERMIT_LENGTH} characters): what is the player filing for, in a phrase?`,
+      });
     }
     const state = freshState(permit);
     state.log.push("Stage 1 fields issued. The Department is watching.");
