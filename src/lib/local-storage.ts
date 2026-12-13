@@ -58,9 +58,18 @@ export function createLocalStorage(): LocalChatStorage {
       const entry = threads.get(threadId);
       // The store clears messages while a thread switch is loading; never
       // let that transient empty list overwrite the saved history.
-      if (entry && messages.length > 0) {
-        entry.messages = [...messages];
-      }
+      if (!entry || messages.length === 0) return;
+      // The store's selectThread applies a getMessages result without
+      // rechecking that its thread is still the selected one, so a stale
+      // list from another thread can be rendered (and thus synced) under
+      // this thread id. A thread's first message is its identity anchor —
+      // createThread stored it and every legitimate live list starts with
+      // it — so refuse to persist a list that starts with a different
+      // message id over this thread's history.
+      const savedFirstId = (entry.messages[0] as { id?: unknown } | undefined)?.id;
+      const incomingFirstId = (messages[0] as { id?: unknown } | undefined)?.id;
+      if (savedFirstId && incomingFirstId && savedFirstId !== incomingFirstId) return;
+      entry.messages = [...messages];
     },
     thread: {
       async listThreads() {

@@ -40,6 +40,28 @@ describe("local-storage resilience mode", () => {
     assert.deepEqual(await storage.thread.getMessages(thread.id), conversation);
   });
 
+  it("refuses to persist another thread's stale message list under this thread", async () => {
+    const storage = createLocalStorage();
+    const firstA = userMessage("permit for a houseplant");
+    const threadA = await storage.thread.createThread(firstA);
+    const firstB = userMessage("permit for a pet rock");
+    const threadB = await storage.thread.createThread(firstB);
+
+    const conversationA: Message[] = [firstA as Message, assistantMessage("Case A opened.")];
+    storage.syncMessages(threadA.id, conversationA);
+
+    // Simulate the store applying thread A's loaded messages while thread
+    // B is selected: syncing A's list under B's id must not overwrite B.
+    storage.syncMessages(threadB.id, conversationA);
+    assert.deepEqual(await storage.thread.getMessages(threadB.id), [firstB]);
+    assert.deepEqual(await storage.thread.getMessages(threadA.id), conversationA);
+
+    // B's own legitimate updates still sync (same first-message identity).
+    const conversationB: Message[] = [firstB as Message, assistantMessage("Case B opened.")];
+    storage.syncMessages(threadB.id, conversationB);
+    assert.deepEqual(await storage.thread.getMessages(threadB.id), conversationB);
+  });
+
   it("forgets a deleted thread entirely", async () => {
     const storage = createLocalStorage();
     const thread = await storage.thread.createThread(userMessage("filed and regretted"));
