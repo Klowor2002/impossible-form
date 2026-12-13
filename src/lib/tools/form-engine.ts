@@ -162,7 +162,9 @@ function isEvasive(value: string): boolean {
   // ellipsis/ideographic punctuation and no-break spaces; zero-width
   // characters are dropped; curly apostrophes become "'"; whitespace runs
   // collapse; and punctuation/quotes framing the answer are stripped from
-  // both edges. The match itself stays exact, so honest answers that merely
+  // both edges while preserving Unicode letters and numbers, so an honest
+  // answer in any script ("同意", "да") is never stripped into an evasion.
+  // The match itself stays exact, so honest answers that merely
   // contain an evasion word ("none of your business") are not charged.
   const v = value
     .normalize("NFKC")
@@ -171,7 +173,7 @@ function isEvasive(value: string): boolean {
     .replace(/[’‘ʼ′´`]/g, "'")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^[^a-z0-9/]+|[^a-z0-9/]+$/g, "")
+    .replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "")
     .trim();
   if (v === "") return true;
   // Compare apostrophe-insensitively too, so "i dont know" is charged.

@@ -121,6 +121,8 @@ describe("The Impossible Form game engine", () => {
       "i dont know",
       "ｉｄｋ",
       "IDK ?",
+      "«idk»",
+      "「idk」",
     ];
     for (const value of smuggled) {
       const started = await startGame();
@@ -131,7 +133,17 @@ describe("The Impossible Form game engine", () => {
   });
 
   it("does not charge honest answers that merely contain an evasion word", async () => {
-    for (const value of ["none of your business", "pass the fern please", "a thorough answer."]) {
+    for (const value of [
+      "none of your business",
+      "pass the fern please",
+      "a thorough answer.",
+      // Honest answers in other scripts must not be stripped into blank
+      // evasions by the framing-punctuation removal.
+      "同意",
+      "да",
+      "こんにちは",
+      "café",
+    ]) {
       const started = await startGame();
       const result = await answerStage(started, () => value);
       assert.equal(result.patience, 90, `expected honest scoring for ${JSON.stringify(value)}`);
