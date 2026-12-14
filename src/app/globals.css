@@ -87,3 +87,114 @@ strong {
 [data-openui-devtools-root] {
   font-variation-settings: normal;
 }
+
+/* ——— The Impossible Form: permit-office face ———
+   Warm dossier paper, ink navy, stamp red. Overrides the scaffold's
+   neutral OpenUI tokens so the welcome, composer, starter cards and the
+   generated form screens all read as one municipal office. The
+   react-ui defaults also define these on :root and load after this
+   file, hence the stronger selector; the ThemeProvider wrappers also
+   define the tokens on themselves, so they are targeted too. Dark
+   mode keeps its own tokens. */
+html:root:not([data-openui-theme="dark"]),
+html:not([data-openui-theme="dark"]) [class*="openui-theme-"],
+html:not([data-openui-theme="dark"]) [class*="openui-intelligent-theme-"] {
+  --permit-paper: #ece1c2;
+  --permit-paper-raised: #f7efD8;
+  --permit-ink: #22303c;
+  --permit-stamp: #a83226;
+  --openui-background: var(--permit-paper);
+  --openui-foreground: var(--permit-paper-raised);
+  --openui-sunk: rgb(122 102 52 / 0.08);
+  --openui-sunk-deep: rgb(122 102 52 / 0.15);
+  --openui-popover-background: var(--permit-paper-raised);
+  --openui-highlight-subtle: rgb(122 102 52 / 0.07);
+  --openui-highlight: rgb(122 102 52 / 0.13);
+  --openui-highlight-strong: rgb(122 102 52 / 0.2);
+  --openui-highlight-intense: rgb(122 102 52 / 0.3);
+  --openui-border-default: rgb(96 80 44 / 0.18);
+  --openui-border-interactive: rgb(96 80 44 / 0.38);
+  --openui-border-interactive-emphasis: rgb(96 80 44 / 0.55);
+  --openui-text-neutral-primary: var(--permit-ink);
+  --openui-text-neutral-secondary: #55604f;
+  --openui-text-neutral-tertiary: #8a8468;
+  --openui-interactive-accent-default: var(--permit-stamp);
+  --openui-interactive-accent-hover: #8f2a20;
+  --openui-interactive-accent-pressed: #7c241b;
+  --openui-text-accent-primary: var(--permit-stamp);
+  --openui-border-accent: rgb(168 50 38 / 0.45);
+  --openui-inverted-background: var(--permit-ink);
+  --openui-radius-xl: 8px;
+  --openui-radius-2xl: 10px;
+  --openui-radius-3xl: 14px;
+}
+
+body {
+  background-color: var(--permit-paper);
+  /* Faint ledger ruling over the dossier paper. */
+  background-image:
+    linear-gradient(rgb(96 80 44 / 0.045) 1px, transparent 1px),
+    radial-gradient(120% 90% at 50% 0%, #faf4e2 0%, var(--permit-paper) 62%);
+  background-size:
+    100% 32px,
+    100% 100%;
+  color: var(--permit-ink);
+}
+
+::selection {
+  background: rgb(168 50 38 / 0.22);
+}
+
+/* Welcome seal: stamped on at a slight angle, like the real thing. */
+.permit-seal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.permit-seal img {
+  transform: rotate(-6deg);
+  filter: drop-shadow(0 10px 18px rgb(96 80 44 / 0.28));
+}
+.permit-seal__caption {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-style: italic;
+  color: #7d7557;
+}
+
+/* Sidebar letterhead. */
+.department-wordmark {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.department-wordmark__over {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--permit-stamp);
+}
+.department-wordmark__name {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--permit-ink);
+}
+
+/* Starter form-code chips (IF-A / IF-B / IF-C). */
+.form-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1.5px solid var(--permit-stamp);
+  border-radius: 3px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--permit-stamp);
+  transform: rotate(-2deg);
+  white-space: nowrap;
+}

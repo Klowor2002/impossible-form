@@ -1,6 +1,6 @@
 "use client";
 
-import { OpenUIWordmark } from "@/components/openui-wordmark";
+import { DepartmentWordmark, PermitSeal } from "@/components/permit-seal";
 import { usePersistedModel } from "@/hooks/use-persisted-model";
 import { createLocalStorage } from "@/lib/local-storage";
 import { MODEL_OPTIONS } from "@/lib/models";
@@ -15,7 +15,6 @@ import {
   ModelSwitcher,
   useOpenuiCloudStorage,
   useThemeModePreference,
-  WelcomeMascot,
 } from "@openuidev/react-ui";
 import { useMemo } from "react";
 
@@ -44,7 +43,7 @@ function ChatShell({ storage }: { storage: ChatStorage }) {
         theme={{ mode }}
         starters={STARTERS}
       >
-        <AgentInterface.SidebarHeader agentName={<OpenUIWordmark mode={mode} />} />
+        <AgentInterface.SidebarHeader agentName={<DepartmentWordmark />} />
         <AgentInterface.SidebarFooter>
           <AgentInterface.ThemeModeToggle mode={mode} onModeChange={setPreference} />
         </AgentInterface.SidebarFooter>
@@ -69,10 +68,10 @@ function ChatShell({ storage }: { storage: ChatStorage }) {
           }
         />
         <AgentInterface.Welcome
-          image={<WelcomeMascot />}
+          image={<PermitSeal />}
           title="File a permit. Survive the paperwork."
+          description="Five stages. One patience meter. Earn the stamp."
           starterVariant="card"
-          glowAnimation
         />
       </AgentInterface>
     </ThemeProvider>
