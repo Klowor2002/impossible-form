@@ -115,10 +115,22 @@ const persistTurn = createMiddleware({
 });
 
 /** LangGraph owns the tool loop; OpenUI Cloud provides Chat Completions. */
-export const graph = createAgent({
-  model: cloudModel(DEFAULT_MODEL),
-  tools: [advanceForm, ...searchTools],
-  systemPrompt: generateSystemPrompt({ cloud: true, library, promptOptions }),
-  stateSchema: CloudAgentState,
-  middleware: [selectedModel, persistTurn],
-});
+function buildGraph() {
+  return createAgent({
+    model: cloudModel(DEFAULT_MODEL),
+    tools: [advanceForm, ...searchTools],
+    systemPrompt: generateSystemPrompt({ cloud: true, library, promptOptions }),
+    stateSchema: CloudAgentState,
+    middleware: [selectedModel, persistTurn],
+  });
+}
+
+// Built lazily on first request: building at import time calls cloudModel(),
+// which throws without THESYS_API_KEY and breaks `next build` page-data
+// collection on a clean checkout.
+let cachedGraph: ReturnType<typeof buildGraph> | undefined;
+
+export function getGraph(): ReturnType<typeof buildGraph> {
+  cachedGraph ??= buildGraph();
+  return cachedGraph;
+}

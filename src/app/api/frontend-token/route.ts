@@ -73,9 +73,9 @@ export async function POST() {
     cache.set(userId, minted);
     return NextResponse.json(minted);
   } catch (error) {
-    // A missing THESYS_API_KEY has no status: let it surface as is.
+    // Always answer with JSON (including a missing THESYS_API_KEY): rethrowing
+    // would surface as an empty 500 body in production.
     const status = (error as { status?: number }).status;
-    if (status === undefined && !isRetryable(error)) throw error;
     console.error("[frontend-token] mint failed:", status, (error as Error).message);
     return NextResponse.json(
       { error: { message: (error as Error).message } },

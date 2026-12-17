@@ -1,4 +1,4 @@
-import { graph } from "@/agent";
+import { getGraph } from "@/agent";
 import { resolveRequestedModel } from "@/lib/models";
 import { openui, ownsThread } from "@/lib/openui";
 import {
@@ -14,6 +14,12 @@ export const runtime = "nodejs";
  * the browser's last message, the new question, is used.
  */
 export async function POST(request: Request) {
+  if (!process.env.THESYS_API_KEY) {
+    return Response.json(
+      { error: "THESYS_API_KEY is not configured on the server" },
+      { status: 500 },
+    );
+  }
   const {
     messages: input,
     threadId,
@@ -59,28 +65,37 @@ export async function POST(request: Request) {
     threadId.startsWith("local-") && process.env.ALLOW_LOCAL_THREADS === "1";
 
   let history;
-  if (isLocalThread) {
-    history = messages.slice(0, -1);
-  } else {
-    if (!(await ownsThread(threadId, request.signal))) {
-      return Response.json({ error: "Thread not found" }, { status: 404 });
+  let stream;
+  try {
+    if (isLocalThread) {
+      history = messages.slice(0, -1);
+    } else {
+      if (!(await ownsThread(threadId, request.signal))) {
+        return Response.json({ error: "Thread not found" }, { status: 404 });
+      }
+      const items = await openui.langgraph.conversations.items.list(threadId, {
+        signal: request.signal,
+      });
+      history = items.map(coerceMessageLikeToMessage);
     }
-    const items = await openui.langgraph.conversations.items.list(threadId, {
-      signal: request.signal,
-    });
-    history = items.map(coerceMessageLikeToMessage);
-  }
 
-  const stream = await graph.stream(
-    {
-      messages: [...history, question],
-      model,
-      conversationId: threadId,
-      turnStart: history.length,
-      persist: !isLocalThread,
-    },
-    { streamMode: "messages", encoding: "text/event-stream", signal: request.signal },
-  );
+    stream = await getGraph().stream(
+      {
+        messages: [...history, question],
+        model,
+        conversationId: threadId,
+        turnStart: history.length,
+        persist: !isLocalThread,
+      },
+      { streamMode: "messages", encoding: "text/event-stream", signal: request.signal },
+    );
+  } catch (error) {
+    console.error("[chat] failed to start turn:", (error as Error).message);
+    return Response.json(
+      { error: { message: (error as Error).message } },
+      { status: 502 },
+    );
+  }
 
   return new Response(stream, {
     headers: {
