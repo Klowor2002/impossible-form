@@ -142,12 +142,41 @@ function permitNumber(permit: string, answers: number): string {
   return `IF-2026-${String(h % 90000 + 10000)}`;
 }
 
+// Cyrillic/Greek letters visually identical to Latin ones, mapped BEFORE
+// lower-casing so e.g. Greek capital Nu (looks like Latin N) folds to "n"
+// while small nu folds to "v". Accepted trade-off: Cyrillic small en (н)
+// maps to "n", so the Cyrillic word "на" folds to "na" and is charged as
+// the evasion "n/a".
+const HOMOGLYPHS: Record<string, string> = {
+  "а": "a", "в": "b", "е": "e", "к": "k", "м": "m", "н": "n", "о": "o",
+  "р": "p", "с": "c", "т": "t", "у": "y", "х": "x", "і": "i", "ј": "j",
+  "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w", "һ": "h",
+  "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "N", "О": "O",
+  "Р": "P", "С": "C", "Т": "T", "У": "Y", "Х": "X", "І": "I", "Ј": "J",
+  "Ѕ": "S", "Ԁ": "D", "Ԛ": "Q", "Ԝ": "W", "Һ": "H",
+  "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o",
+  "ρ": "p", "τ": "t", "υ": "u", "χ": "x",
+  "Α": "A", "Β": "B", "Ε": "E", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N",
+  "Ο": "O", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X",
+};
+
+function answerKey(value: string): string {
+  const decomposed = value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\p{Cf}/gu, "");
+  let folded = "";
+  for (const ch of decomposed) folded += HOMOGLYPHS[ch] ?? ch;
+  return folded.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+const EVASION_KEYS = new Set<string>(
+  ["i don't know", "idk", "not sure", "n/a", "none", "skip", "pass", "no idea"].map(answerKey),
+);
+
 function isEvasive(value: string): boolean {
-  const v = value.trim().toLowerCase();
-  return (
-    v === "" ||
-    ["i don't know", "idk", "not sure", "n/a", "none", "skip", "pass", "no idea"].includes(v)
-  );
+  const key = answerKey(value);
+  return key === "" || EVASION_KEYS.has(key);
 }
 
 /** Deterministic rotation: which fields spawn at a given stage for this permit. */
