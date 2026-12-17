@@ -27,6 +27,7 @@ Built with [OpenUI](https://www.openui.com): the model writes OpenUI Lang, rende
 npm install
 npx @openuidev/cli@latest generate-api-key   # signs you in, writes THESYS_API_KEY to .env
 npm run dev                                  # http://localhost:3000
+npm test                                     # engine test suite (node:test, no extra dependencies)
 ```
 
 Then tap a starter permit — houseplant, pet rock, or a Tuesday — and try to survive the Department.
